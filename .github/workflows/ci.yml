@@ -1,0 +1,101 @@
+name: CI/CD · Social Sciences LMS
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  lint-and-typecheck:
+    name: Lint & Type-Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run type-check
+
+  integration-and-security-tests:
+    name: Integration & Security Tests (Postgres)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: agora
+          POSTGRES_PASSWORD: agora_test_password
+          POSTGRES_DB: agora_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://agora:agora_test_password@localhost:5432/agora_test
+      DIRECT_URL: postgresql://agora:agora_test_password@localhost:5432/agora_test
+      USE_PG_POOL: "true"
+      SESSION_SECRET: ci-test-session-secret-32-chars-minimum
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - run: npx drizzle-kit push
+      - run: npm run db:seed
+      - run: npm run test:integration
+      - run: npm run test:security
+
+  e2e-tests:
+    name: Functional E2E Tests (Playwright)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: agora
+          POSTGRES_PASSWORD: agora_test_password
+          POSTGRES_DB: agora_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://agora:agora_test_password@localhost:5432/agora_test
+      DIRECT_URL: postgresql://agora:agora_test_password@localhost:5432/agora_test
+      USE_PG_POOL: "true"
+      SESSION_SECRET: ci-test-session-secret-32-chars-minimum
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - run: npx drizzle-kit push
+      - run: npm run db:seed
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+
+  security-audit:
+    name: Dependency & Security Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - run: npm audit --audit-level=high
